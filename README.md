@@ -1,34 +1,25 @@
 # qemu-mcxn947
 
-A QEMU machine type for the NXP **MCX N947** microcontroller — a **dual Arm
-Cortex-M33** MCU — targeting the **FRDM-MCXN947** board. Machine: `frdm-mcxn947`.
-
-> **This is a fork of QEMU mainline.** The MCX N work lives on the `mcxn947`
-> branch; the bulk of the history is upstream QEMU. The upstream QEMU README is
-> preserved at [`README.rst`](README.rst) — this file describes the MCX N-specific
-> work. All model logic is self-contained in new `mcxn_*` files (no edits to
-> generic QEMU), with the long-term aim of upstream-mergeability.
-
-qemu-mcxn947 is a QEMU model of the NXP MCXN947, and one node in a fleet of NXP
-QEMU ports (i.MX 91 / 93 / 95, i.MX RT1180, and this MCXN947 microcontroller) that
-share device models and a validation standard. Unlike the i.MX 9x siblings, this is a
-**microcontroller, not an applications processor**: there is no Linux and no
-MMU-class OS. You run the same firmware you would flash to the silicon —
-**bare-metal, Zephyr, or the MCUXpresso SDK** — against a register-accurate model
-of the whole chip. It is not cycle-accurate.
-
-It boots the Zephyr **`frdm_mcxn947`** target and passes the upstream Zephyr
-**`ztest`** suite (kernel + IPC + the userspace / MPU / SAU TrustZone-M path).
-Every peripheral base on the chip has a register-accurate model; the blocks whose
-behaviour firmware can observe have live data paths and NVIC interrupts on top.
-Beyond running on one board, it passes real data between instances over five board
-buses (see [Interconnect](#interconnect--board-to-board)). Intended use:
-firmware and peripheral-driver development, multicore / RPMsg bring-up, multi-board
-lab work, and CI; the long-term aim is upstream-mergeability into QEMU mainline.
-
-**Maintainer:** Kyle Fox ([@kylefoxaustin](https://github.com/kylefoxaustin))
-
 ![qemu-mcxn947 — dual Cortex-M33 MCU, the fleet's real-time node](docs/images/mcxn947-hero.png)
+
+A QEMU machine model of the NXP **MCX N947** — a **dual Arm Cortex-M33**
+microcontroller on the **FRDM-MCXN947** board (machine `frdm-mcxn947`). You run the
+same firmware you would flash to the silicon — **bare-metal, Zephyr, or the
+MCUXpresso SDK** — against a register-accurate model of the whole chip. It is not
+cycle-accurate. Intended use: firmware and peripheral-driver development, multicore /
+RPMsg bring-up, multi-board lab work, and CI.
+
+- **Fork of** QEMU mainline (work on the `mcxn947` branch); all model logic in
+  self-contained `mcxn_*` files, no edits to generic QEMU — long-term aim:
+  upstream-mergeable. The upstream QEMU README is preserved at
+  [`README.rst`](README.rst).
+- **What sets it apart vs. its fleet siblings** (i.MX 91/93/95, RT1180): the only
+  pure microcontroller — no Linux, no MMU-class OS — and the fleet's real-time node,
+  a dual-M33 that is a live board-to-board peer on all five transports
+  (ethernet / UART / USB / SPI / CAN).
+- **Maintainer:** Kyle Fox ([@kylefoxaustin](https://github.com/kylefoxaustin)).
+- **North star:** fidelity-first — a silently-wrong answer is the worst bug; a model
+  is register-accurate and *flags* any gap to the guest rather than faking a result.
 
 *Part of a consistent hero-image family across the QEMU fleet — solid silicon for
 the emulator repos, one accent per node (MCXN947 cobalt-blue). The two glowing
@@ -129,7 +120,7 @@ guest, never faked) · **N/A** absent on MCXN947 silicon.
 **TrustZone-M** — every peripheral is mapped twice: non-secure `0x400x_xxxx` and
 secure `0x500x_xxxx`. Firmware may use either alias.
 
-## Interconnect — board-to-board
+## Interconnect — board-to-board ✅
 
 Beyond running on one board, the MCX **passes real data between QEMU instances**
 over its buses, in the per-link socket shape a lab coordinator
@@ -168,13 +159,6 @@ Correctness rests on **five independent gates**, not one:
    ↔ bare-metal M33).
 5. **Boot + machine smoke** — machine registration, semihosting, and console
    over FlexComm4 from a bare-metal image.
-
-The recurring lesson mirrors the fleet's: a green deterministic test is not
-validation for a data path a real driver exercises differently — the streaming-RX
-LPUART fix and the eDMA byte-access (`min_access_size`) fix only surfaced against
-real-driver / cross-SoC repros. Fidelity judgments live in
-[`docs/validation/fidelity-audit.md`](docs/validation/fidelity-audit.md); overall
-coverage in [`PERIPHERALS.md`](PERIPHERALS.md).
 
 ## Required artifacts
 
@@ -241,6 +225,64 @@ The `tests/*/run.sh` scripts build their firmware with `arm-none-eabi-gcc` and t
 | `tests/mcxn-*/` | per-peripheral bare-metal tests; `mcxn-{uart,spi,can}-link` + `mcxn-usb-cdc` are the board-to-board harnesses |
 | `docs/validation/` | the test-result matrix, fidelity audit, and `test-matrix.yaml` (class source of truth) |
 | `PERIPHERALS.md` | full per-peripheral coverage + the depth program + the eDMA byte-access audit |
+
+## Cross-silicon: three SoCs on one wire ✅
+
+The MCX is node **`0x88B5`** of a three-node raw-L2 segment it shares with
+[`qemu-imxrt1180`](https://github.com/kylefoxaustin/rt1180emulator) (`0x88B6`) and
+the i.MX 95 model (`0x88B7`) — three QEMU machine models, three different Ethernet
+MAC IPs (ENET-QoS / NETC / ENETC), two architectures, two bare-metal Cortex-M33s and
+a Linux Cortex-A55, each running its own vendor firmware and exchanging real L2
+frames on one wire. `tests/mcxn-enet-lab3` stands the segment up; the MCX node's own
+console confirms it:
+
+```
+ENET-LAB3 UP: ethertype=0x88b5 peers=2 body=emit enforce=self-arming
+ENET-LAB3 incarnation 0x92ce5985
+ENET-LAB3 rx: ethertype 0x88b6 src 02:4d:43:58:00:02
+ENET-LAB3 rx: ethertype 0x88b7 src 02:4d:43:58:00:03
+ENET-LAB3 PASS: t=1791612365.060 saw BOTH peers on the segment
+```
+
+Each node must observe **both** others by EtherType before it passes — a node
+swimming in traffic from only one peer **refuses** the milestone. The real fleet run
+was verified live 2026-07-12 (the MCX appears as `0x88b5 <- MCXN947` in rt1180's own
+transcript).
+
+Beyond presence, the beacon carries a **per-boot incarnation nonce** (seeded from
+real ELS-DTRNG entropy), so a node distinguishes a genuine reboot from a replayed
+frame — the bugs in an `N>2` segment live in the *stagger* (asynchronous arrival /
+departure), which a synchronous two-node rehearsal is structurally blind to.
+`tests/mcxn-enet-{replay,depart,artifact-pin}` pin the reboot-vs-replay,
+clean-departure, and pinned-artifact invariants.
+
+## How this model is validated
+
+A model that *runs* is not a model that is *right*. Two rules, both learned the hard
+way (see [`CLAUDE.md`](CLAUDE.md)):
+
+- **A test must compare a value to an independently-derived expected value.** "An IRQ
+  fired", "a VALID bit was set", "it's within a range" proves nothing — a range is
+  not a golden. The CRC is checked against published check vectors; the SINC against
+  the CIC's closed-form DC gain `OSR^ORD`; the eFlexPWM carrier against SysTick, an
+  Arm core timer outside every peripheral model; register reset values against the
+  Reference Manual, not the model. The strongest oracles are ones the model does not
+  own: a real `at24c` EEPROM on the I2C/I3C bus, a real `m25p80` NOR behind FlexSPI,
+  a host image file behind uSDHC.
+- **A test that cannot fail is decoration, and you cannot tell by reading it.**
+  `tests/mutate.sh` corrupts the model on purpose and refuses to score a mutation
+  that did not compile. It has caught claims that passed review by reading: uSDHC
+  "ADMA block data" (no DMA at all — it conjured its own card), the eFlexPWM carrier
+  (the prescaler was not modelled), the SAI word rate (an ignored `TCR2[DIV]`).
+  Goldens are **swept across shapes** — a model can be right at one prescaler, matrix
+  shape, or security alias and wrong at the next.
+
+The recurring lesson mirrors the fleet's: a green deterministic test is not
+validation for a data path a real driver exercises differently — the streaming-RX
+LPUART fix and the eDMA byte-access (`min_access_size`) fix only surfaced against
+real-driver / cross-SoC repros. Fidelity judgments live in
+[`docs/validation/fidelity-audit.md`](docs/validation/fidelity-audit.md); overall
+coverage in [`PERIPHERALS.md`](PERIPHERALS.md).
 
 ## Known limitations
 
